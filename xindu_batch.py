@@ -243,10 +243,20 @@ def _sequence_plan(people: Iterable[Person], start_sequence: int) -> None:
         candidate += 1
 
 
-def build_person(person: Person, panels, exam_date: date, rng: random.Random) -> dict[str, str]:
-    """补全一个人的所有字段；缺什么就按规则生成什么。
+def _pick(value: str, low, high, rng: random.Random, *, decimals: int = 0) -> str:
+    """留空就取正常范围内的一个值；填了就原样返回，绝不改写。"""
+    if value and str(value).strip():
+        return str(value).strip()
+    step = Decimal(1).scaleb(-decimals)
+    low_d, high_d = Decimal(str(low)), Decimal(str(high))
+    picks = int((high_d - low_d) / step)
+    return format(low_d + step * rng.randint(0, picks), "f")
 
-    表格里填的值一律照实使用，绝不改写；只有留空的才自动补。
+
+def build_person(person: Person, panels, exam_date: date, rng: random.Random) -> dict[str, str]:
+    """补全一个人的所有字段。
+
+    表格里填了的值一律照实使用，绝不改写；留空的按正常范围补一个。
     """
     data = dict(person.data)
     data.setdefault("weight_unit", "斤")
@@ -256,12 +266,15 @@ def build_person(person: Person, panels, exam_date: date, rng: random.Random) ->
     # 体重留空才配一个；填了就照实算 BMI。
     if not data.get("weight"):
         data["weight"] = _bmi_weight(height, rng)
+    # 血压、视力留空时补正常值，报告里不出现「—」。
+    data["sbp"] = _pick(data.get("sbp", ""), 100, 128, rng)
+    data["dbp"] = _pick(data.get("dbp", ""), 65, 82, rng)
+    data["vision_left"] = _pick(data.get("vision_left", ""), "5.0", "5.3", rng, decimals=1)
+    data["vision_right"] = _pick(data.get("vision_right", ""), "5.0", "5.3", rng, decimals=1)
     if not data.get("ecg_hr"):
         data["ecg_hr"] = str(rng.randint(62, 88))
     if not data.get("summary_date"):
         data["summary_date"] = exam_date.isoformat()
-    for column in ("vision_left", "vision_right", "sbp", "dbp"):
-        data.setdefault(column, "")
     for panel, items in panels.items():
         for item in items:
             key = f"{panel}:lab:{item.code}"
