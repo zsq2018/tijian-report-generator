@@ -187,10 +187,12 @@ def _lab_value(item: LabItem, width: int, rng: random.Random) -> str:
 
 
 def _bmi_weight(height_cm: Decimal, rng: random.Random) -> str:
-    """身高固定时，取一个让 BMI 落在正常范围的体重（斤，整数）。"""
+    """身高固定时，取一个让 BMI 落在正常范围中段的体重（斤，整数）。"""
     low, high = bmi_range(height_cm)
+    # 集中在正常区间中段，避免贴着上下限显得突兀。
+    span = high - low
     for _ in range(200):
-        kg = Decimal(str(rng.uniform(float(low) + 0.4, float(high) - 0.4)))
+        kg = low + span * Decimal(str(rng.uniform(0.3, 0.7)))
         jin = (kg * 2).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
         if jin <= 0:
             continue
@@ -242,19 +244,23 @@ def _sequence_plan(people: Iterable[Person], start_sequence: int) -> None:
 
 
 def build_person(person: Person, panels, exam_date: date, rng: random.Random) -> dict[str, str]:
-    """补全一个人的所有字段；缺什么就按规则生成什么。"""
+    """补全一个人的所有字段；缺什么就按规则生成什么。
+
+    表格里填的值一律照实使用，绝不改写；只有留空的才自动补。
+    """
     data = dict(person.data)
     data.setdefault("weight_unit", "斤")
     if not data.get("height"):
         raise ValueError("缺少身高，无法计算体重指数")
     height = Decimal(data["height"])
+    # 体重留空才配一个；填了就照实算 BMI。
     if not data.get("weight"):
         data["weight"] = _bmi_weight(height, rng)
     if not data.get("ecg_hr"):
         data["ecg_hr"] = str(rng.randint(62, 88))
     if not data.get("summary_date"):
         data["summary_date"] = exam_date.isoformat()
-    for column in ("vision_left", "vision_right"):
+    for column in ("vision_left", "vision_right", "sbp", "dbp"):
         data.setdefault(column, "")
     for panel, items in panels.items():
         for item in items:
