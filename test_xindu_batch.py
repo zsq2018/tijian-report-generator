@@ -8,7 +8,8 @@ import openpyxl
 from docx import Document
 
 from xindu_batch import (
-    HEADERS, LAB_WIDTH, bundle, generate, read_workbook, template_bytes,
+    HEADERS, LAB_WIDTH, REQUIRED, SIMPLE_COLUMNS, bundle, generate,
+    read_workbook, template_bytes,
 )
 from xindu_review import RED, read_marked_labs, review_fields
 from xindu_schedule import COLLECTION_ORDER
@@ -46,10 +47,20 @@ def make_id(prefix17):
 
 
 class XinduBatchTests(unittest.TestCase):
-    def test_template_has_the_same_headers(self):
+    def test_template_only_asks_for_a_few_columns(self):
         book = openpyxl.load_workbook(BytesIO(template_bytes()))
-        self.assertEqual([cell.value for cell in book.active[1]], list(HEADERS))
+        self.assertEqual([cell.value for cell in book.active[1]], list(SIMPLE_COLUMNS))
         self.assertEqual(len(book.sheetnames), 2)  # 数据表 + 填写说明
+
+    def test_template_columns_are_all_optional_but_name_id_height(self):
+        # 简化模板留下的列，除姓名/身份证/身高外都必须能留空。
+        for column in SIMPLE_COLUMNS:
+            self.assertIn(column, HEADERS)
+        # 体重和四项体检实测值可以不填（留空显示「—」或自动配体重）。
+        self.assertEqual(
+            set(SIMPLE_COLUMNS) - set(REQUIRED),
+            {"体重", "电话", "收缩压", "舒张压", "左眼视力", "右眼视力"},
+        )
 
     def test_reads_rows_and_skips_blanks(self):
         source = workbook(
@@ -150,13 +161,26 @@ class XinduBatchTests(unittest.TestCase):
         source = workbook(
             person("张三", "510101198309050013"),
             person("身份证错", "510101198309050014"),   # 校验位不匹配
-            person("太胖", "510101198507070031", height="175", weight="150"),  # BMI 24.49
+            person("缺身高", "510101198507070031", height=""),  # 没有身高算不出 BMI
         )
         reports, errors = generate(source, exam_date=DAY, seed=9)
         self.assertEqual([name.split("_")[0] for name, _ in reports], ["张三"])
         self.assertEqual(len(errors), 2)
         self.assertTrue(any("校验位" in message for message in errors))
-        self.assertTrue(any("不在正常范围" in message for message in errors))
+        self.assertTrue(any("身高" in message for message in errors))
+
+    def test_measured_weight_is_kept_even_when_bmi_is_high(self):
+        # 用户填的体重是实测值，按实记录，不因为 BMI 高就丢行。
+        source = workbook(
+            person("唐兵权", "513824198309055717", height="173", weight="178"),
+        )
+        reports, errors = generate(source, exam_date=DAY, seed=9)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(reports), 1)
+        doc = Document(BytesIO(reports[0][1]))
+        sheet = doc.tables[0]
+        self.assertEqual(sheet.cell(10, 4).text.strip(), "89")   # 178 斤 = 89 kg
+        self.assertEqual(sheet.cell(9, 8).text.strip(), "29.74")
 
     def test_explicit_values_are_kept(self):
         source = workbook(person("张三", "510101198309050013", 病员号流水="42",

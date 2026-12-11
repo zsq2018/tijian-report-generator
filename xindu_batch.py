@@ -47,7 +47,13 @@ HEADERS = {
     "血常规编号": "血常规:number",
     "开始时间": "start_time",
 }
-REQUIRED = ("姓名", "身份证号")
+REQUIRED = ("姓名", "身份证号", "身高")
+# 下载模板时给这几列：必填项 + 体检表上的实测值。
+# 实测值留空会显示「—」，不编造；其余（流水、时间、编号、化验结果）由系统自动生成。
+SIMPLE_COLUMNS = (
+    "姓名", "身份证号", "身高", "体重", "电话",
+    "收缩压", "舒张压", "左眼视力", "右眼视力",
+)
 
 
 @dataclass
@@ -64,39 +70,48 @@ class Person:
 
 
 def template_bytes() -> bytes:
-    """给用户下载的 Excel 表头，含一行示例与填写说明。"""
+    """给用户下载的 Excel：只留必填和常填的几列，其余自动生成。"""
     book = openpyxl.Workbook()
     sheet = book.active
     sheet.title = "人员信息"
-    columns = list(HEADERS)
-    sheet.append(columns)
+    sheet.append(list(SIMPLE_COLUMNS))
     for cell in sheet[1]:
         cell.font = Font(bold=True)
         cell.fill = PatternFill("solid", fgColor="DDEBF7")
         cell.alignment = Alignment(horizontal="center")
-        sheet.column_dimensions[get_column_letter(cell.column)].width = max(12, len(str(cell.value)) * 2.2)
+        sheet.column_dimensions[get_column_letter(cell.column)].width = 18
     sheet.append([
-        "示例姓名（请替换）", "请填18位身份证号", "13000000001", "173", "130", "斤",
-        "117", "76", "5.0", "5.1", "", "", "72", "04", "07", "08:00",
+        "张三（示例，请替换）", "510101198309050013", "173", "130", "13800000000",
+        "117", "76", "5.0", "5.1",
     ])
     sheet.freeze_panes = "A2"
+
     notes = book.create_sheet("填写说明")
+    notes.append(("列名", "说明"))
     for line in (
-        ("列名", "说明"),
         ("姓名", "必填"),
-        ("身份证号", "必填，18 位；年龄和性别由此自动算出"),
-        ("身高", "单位 cm"),
-        ("体重", "填数字，单位见「体重单位」列（kg 或 斤）"),
-        ("体重指数", "不用填，按身高体重自动计算，须在 18.5–23.9 之间"),
-        ("体检日期", "留空则用页面上选的日期"),
-        ("病员号流水", "留空则按表格顺序从页面设置的起始流水依次排"),
-        ("开始时间", "留空则按顺序自动排，后一位接着前一位"),
-        ("生化编号 / 血常规编号", "两位数字，留空则按顺序自动生成"),
-        ("其他", "留空的项由系统按顺序和正常范围自动填写"),
+        ("身份证号", "必填，18 位；性别和年龄自动算出"),
+        ("身高", "必填，单位 cm"),
+        ("体重", "填斤；留空则按身高自动配一个正常体重"),
+        ("电话", "手机号"),
+        ("收缩压 / 舒张压", "体检表上的实测值，单位 mmHg；留空显示「—」"),
+        ("左眼视力 / 右眼视力", "裸眼视力；留空显示「—」"),
+        ("", ""),
+        ("以下都自动生成，不用填：", ""),
+        ("体检日期", "用页面上选的日期"),
+        ("病员号流水", "按表格顺序依次排，不会重复"),
+        ("采集／报告／打印时间", "按顺序错开，报告约晚 2 小时，打印晚 3–6 分钟"),
+        ("两张检验单编号", "自动错开"),
+        ("心电图病历号", "跟病员号同一流水"),
+        ("15 项化验结果", "在各自参考范围内生成"),
+        ("", ""),
+        ("注意：", "实测值不编造。血压、视力没填就留「—」，请以真实测量为准。"),
     ):
         notes.append(line)
-    notes.column_dimensions["A"].width = 24
-    notes.column_dimensions["B"].width = 60
+    for cell in notes[1]:
+        cell.font = Font(bold=True)
+    notes.column_dimensions["A"].width = 26
+    notes.column_dimensions["B"].width = 62
     out = BytesIO()
     book.save(out)
     return out.getvalue()

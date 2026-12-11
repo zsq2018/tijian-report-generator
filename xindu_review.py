@@ -303,12 +303,9 @@ def review_fields(
             kg = weight / 2 if weight_unit == "斤" else weight
             add("体重", format(kg, "f"), "kg")
             if height is not None:
+                # 用户填的体重按实算 BMI，不做范围拦截：真实数据优先。
+                # 只有系统自动配体重时才保证落在正常范围（见 xindu_batch._bmi_weight）。
                 _, bmi = weight_and_bmi(height, weight, weight_unit)
-                try:
-                    check_bmi(height, bmi)
-                except ValueError:
-                    bmi = None
-                    raise
         except ValueError as exc:
             add("体重", weight_raw, weight_unit, status=INVALID, detail=str(exc))
     if bmi is not None:

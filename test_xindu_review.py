@@ -66,21 +66,24 @@ class XinduReviewTests(unittest.TestCase):
         # 未确认单位时只提示，不算 BMI。
         self.assertIn("体重单位", rows["体检表", "体重"].detail)
 
-    def test_bmi_must_stay_within_the_normal_range(self):
+    def test_measured_weight_is_taken_as_is(self):
         self.assertEqual(bmi_range(Decimal(173)), (Decimal("55.4"), Decimal("71.5")))
-        # 178 斤＝89 kg，BMI 29.74 属肥胖，与「未见明显异常」矛盾，必须拒绝。
+        # 用户填的体重是真实测量值，按实算 BMI，不拦截。
+        # 178 斤＝89 kg，BMI 29.74，照实记录。
         rows = rows_for(height="173", weight="178", weight_unit="斤")
-        self.assertEqual(rows["体检表", "体重"].status, INVALID)
-        self.assertIn("不在正常范围", rows["体检表", "体重"].detail)
-        self.assertIn("55.4", rows["体检表", "体重"].detail)
-        # 正常范围内的体重照常通过。
+        self.assertEqual(rows["体检表", "体重"].status, "已录入")
+        self.assertEqual(rows["体检表", "体重"].value, "89")
+        self.assertEqual(rows["体检表", "体重指数 BMI"].value, "29.74")
+        self.assertEqual(rows["体检表", "体重指数 BMI"].status, "已录入")
+        # 正常范围内的体重同样照实记录。
         for weight, bmi in (("112", "18.71"), ("130", "21.72"), ("143", "23.89")):
             with self.subTest(weight=weight):
                 rows = rows_for(height="173", weight=weight, weight_unit="斤")
                 self.assertEqual(rows["体检表", "体重"].status, "已录入")
                 self.assertEqual(rows["体检表", "体重指数 BMI"].value, bmi)
                 self.assertEqual(rows["体检表", "体重指数 BMI"].status, "已录入")
-        for weight in ("110", "144"):
+        # 明显不合理的值仍然拒绝。
+        for weight in ("0", "-5"):
             with self.subTest(weight=weight):
                 rows = rows_for(height="173", weight=weight, weight_unit="斤")
                 self.assertEqual(rows["体检表", "体重"].status, INVALID)
