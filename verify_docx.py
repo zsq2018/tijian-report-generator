@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import docx, re, os
 
-WORK_DIR = "/Users/zhaoshuqing/Desktop/体检报告"
+WORK_DIR = "/Users/zhaoshuqing/Desktop/workspaces/体检报告"
 files = [f for f in os.listdir(WORK_DIR) if f.endswith('.docx') and f != '郑万军.docx']
 
 for fname in sorted(files):

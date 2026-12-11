@@ -6,3 +6,4 @@ _temp_*
 *backup*
 __pycache__/
 *.pyc
+/生成草稿/

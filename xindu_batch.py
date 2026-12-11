@@ -1,0 +1,347 @@
+"""从 Excel 批量生成新都区第三人民医院体检报告。"""
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from decimal import Decimal, ROUND_HALF_UP, localcontext
+from io import BytesIO
+from pathlib import Path
+import random
+import re
+from typing import Iterable, Mapping, Optional
+from zipfile import ZIP_DEFLATED, ZipFile
+
+import openpyxl
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+
+from report_templates import REPORT_TEMPLATES, XINDU_THIRD
+from xindu_draft import render_xindu_draft
+from xindu_review import (
+    INVALID, LabItem, bmi_range, check_bmi, read_marked_labs, review_fields,
+)
+from xindu_schedule import check_plan, plan_batch
+
+# 化验结果在模板里的字符宽度，替换后不能超过，否则单元格会重新换行。
+LAB_WIDTH = {
+    "生化检验": {"ALT": 2, "AST": 4, "TP": 4, "ALB": 4, "DBIL": 4, "IBIL": 4},
+    "血常规": {
+        "WBC": 4, "NEUT#": 4, "LYM#": 4, "RBC": 4, "HCT": 4,
+        "MCV": 4, "MCHC": 3, "LPCR": 2, "P-LCR": 4,
+    },
+}
+# Excel 表头 → 内部字段。体检日期、流水、编号都可留空，由系统按顺序排。
+HEADERS = {
+    "姓名": "name",
+    "身份证号": "idcard",
+    "电话": "phone",
+    "身高": "height",
+    "体重": "weight",
+    "体重单位": "weight_unit",
+    "收缩压": "sbp",
+    "舒张压": "dbp",
+    "左眼视力": "vision_left",
+    "右眼视力": "vision_right",
+    "体检日期": "exam_date",
+    "病员号流水": "case_sequence",
+    "心电图心率": "ecg_hr",
+    "生化编号": "生化检验:number",
+    "血常规编号": "血常规:number",
+    "开始时间": "start_time",
+}
+REQUIRED = ("姓名", "身份证号")
+
+
+@dataclass
+class Person:
+    """Excel 里的一行，加上排期后得到的字段。"""
+
+    row: int
+    data: dict[str, str]
+    problems: list[str] = field(default_factory=list)
+
+    @property
+    def name(self) -> str:
+        return self.data.get("name", "").strip() or f"第{self.row}行"
+
+
+def template_bytes() -> bytes:
+    """给用户下载的 Excel 表头，含一行示例与填写说明。"""
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "人员信息"
+    columns = list(HEADERS)
+    sheet.append(columns)
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+        cell.fill = PatternFill("solid", fgColor="DDEBF7")
+        cell.alignment = Alignment(horizontal="center")
+        sheet.column_dimensions[get_column_letter(cell.column)].width = max(12, len(str(cell.value)) * 2.2)
+    sheet.append([
+        "示例姓名（请替换）", "请填18位身份证号", "13000000001", "173", "130", "斤",
+        "117", "76", "5.0", "5.1", "", "", "72", "04", "07", "08:00",
+    ])
+    sheet.freeze_panes = "A2"
+    notes = book.create_sheet("填写说明")
+    for line in (
+        ("列名", "说明"),
+        ("姓名", "必填"),
+        ("身份证号", "必填，18 位；年龄和性别由此自动算出"),
+        ("身高", "单位 cm"),
+        ("体重", "填数字，单位见「体重单位」列（kg 或 斤）"),
+        ("体重指数", "不用填，按身高体重自动计算，须在 18.5–23.9 之间"),
+        ("体检日期", "留空则用页面上选的日期"),
+        ("病员号流水", "留空则按表格顺序从页面设置的起始流水依次排"),
+        ("开始时间", "留空则按顺序自动排，后一位接着前一位"),
+        ("生化编号 / 血常规编号", "两位数字，留空则按顺序自动生成"),
+        ("其他", "留空的项由系统按顺序和正常范围自动填写"),
+    ):
+        notes.append(line)
+    notes.column_dimensions["A"].width = 24
+    notes.column_dimensions["B"].width = 60
+    out = BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def _text(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
+def read_workbook(source: bytes) -> list[Person]:
+    """读 Excel，跳过空行；表头缺列时直接报错，避免错位。"""
+    book = openpyxl.load_workbook(BytesIO(source), data_only=True)
+    sheet = book.active
+    rows = list(sheet.iter_rows(values_only=True))
+    if not rows:
+        raise ValueError("Excel 是空的")
+    headers = [_text(value) for value in rows[0]]
+    unknown = [name for name in headers if name and name not in HEADERS]
+    if unknown:
+        raise ValueError(f"无法识别的列：{'、'.join(unknown)}；请用下载的模板表头")
+    missing = [name for name in REQUIRED if name not in headers]
+    if missing:
+        raise ValueError(f"缺少必需的列：{'、'.join(missing)}")
+    people = []
+    for offset, row in enumerate(rows[1:], start=2):
+        values = dict(zip(headers, row))
+        if not any(_text(value) for value in row if value is not None):
+            continue
+        data = {
+            key: _text(values.get(column))
+            for column, key in HEADERS.items()
+            if _text(values.get(column))
+        }
+        people.append(Person(offset, data))
+    if not people:
+        raise ValueError("Excel 里没有有效数据行")
+    return people
+
+
+def _lab_value(item: LabItem, width: int, rng: random.Random) -> str:
+    """在参考范围内随机取值，并保证与模板原宽度一致。"""
+    lower, upper = item.lower, item.upper
+    # 留出一点余量，避免刚好卡在临界值上看起来像异常。
+    span = upper - lower
+    low = lower + span * Decimal("0.15")
+    high = upper - span * Decimal("0.15")
+    for _ in range(200):
+        raw = Decimal(str(rng.uniform(float(low), float(high))))
+        places = max(0, width - len(str(int(raw))) - 1)
+        if places > 6:
+            continue
+        value = raw.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+        if not item.in_range(value):
+            continue
+        text = format(value, "f")
+        if len(text) == width:
+            return text
+    # 退而求其次：取区间中点，按宽度取整。
+    middle = (lower + upper) / 2
+    places = max(0, width - len(str(int(middle))) - 1)
+    value = middle.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    if not item.in_range(value):
+        raise ValueError(f"{item.code} 无法在参考范围 {item.reference} 内生成 {width} 位数值")
+    return format(value, "f")
+
+
+def _bmi_weight(height_cm: Decimal, rng: random.Random) -> str:
+    """身高固定时，取一个让 BMI 落在正常范围的体重（斤，整数）。"""
+    low, high = bmi_range(height_cm)
+    for _ in range(200):
+        kg = Decimal(str(rng.uniform(float(low) + 0.4, float(high) - 0.4)))
+        jin = (kg * 2).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        if jin <= 0:
+            continue
+        kg_actual = jin / 2
+        with localcontext() as ctx:
+            ctx.prec = 64
+            bmi = (kg_actual / (height_cm / 100) ** 2).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        try:
+            check_bmi(height_cm, bmi)
+        except ValueError:
+            continue
+        return format(jin, "f")
+    raise ValueError("无法为这个身高生成正常范围内的体重")
+
+
+def _sequence_plan(people: Iterable[Person], start_sequence: int) -> None:
+    """按表格顺序分配流水，同一天内保证不重复。
+
+    填了流水的先占位；重复的会让后来者顺延，并在结果里说明改了哪个号。
+    """
+    people = list(people)
+    used: dict[str, set[int]] = {}
+    for person in people:
+        day = person.data.get("exam_date", "")
+        text = person.data.get("case_sequence", "")
+        if not text.isdigit():
+            continue
+        number = int(text)
+        bucket = used.setdefault(day, set())
+        if number in bucket:
+            # 重复的先清空，稍后按顺序补一个没被占用的号。
+            person.data.pop("case_sequence")
+            person.problems.append(f"流水 {text} 与同一人次的其他人重复，已自动顺延")
+            continue
+        bucket.add(number)
+    candidate = start_sequence
+    for person in people:
+        if person.data.get("case_sequence", "").isdigit():
+            continue
+        day = person.data.get("exam_date", "")
+        bucket = used.setdefault(day, set())
+        while candidate in bucket:
+            candidate += 1
+        if candidate > 99:
+            raise ValueError("流水号不够用了，请把起始流水调小或减少人数")
+        person.data["case_sequence"] = str(candidate)
+        bucket.add(candidate)
+        candidate += 1
+
+
+def build_person(person: Person, panels, exam_date: date, rng: random.Random) -> dict[str, str]:
+    """补全一个人的所有字段；缺什么就按规则生成什么。"""
+    data = dict(person.data)
+    data.setdefault("weight_unit", "斤")
+    if not data.get("height"):
+        raise ValueError("缺少身高，无法计算体重指数")
+    height = Decimal(data["height"])
+    if not data.get("weight"):
+        data["weight"] = _bmi_weight(height, rng)
+    if not data.get("ecg_hr"):
+        data["ecg_hr"] = str(rng.randint(62, 88))
+    if not data.get("summary_date"):
+        data["summary_date"] = exam_date.isoformat()
+    for column in ("vision_left", "vision_right"):
+        data.setdefault(column, "")
+    for panel, items in panels.items():
+        for item in items:
+            key = f"{panel}:lab:{item.code}"
+            if data.get(key):
+                continue
+            width = LAB_WIDTH[panel][item.code]
+            data[key] = _lab_value(item, width, rng)
+    return data
+
+
+def generate(
+    source: bytes,
+    *,
+    exam_date: Optional[date] = None,
+    start_sequence: int = 1,
+    start_time: str = "08:00",
+    seed: Optional[int] = None,
+) -> tuple[list[tuple[str, bytes]], list[str]]:
+    """返回（每人文件名与内容，错误清单）。
+
+    表格里逐行写的体检日期和开始时间优先；留空的才用页面上的统一设置。
+    """
+    template = REPORT_TEMPLATES[XINDU_THIRD].path
+    panels = read_marked_labs(template)
+    people = read_workbook(source)
+    default_day = exam_date or date.today()
+    _sequence_plan(people, start_sequence)
+    generator = random.Random(seed if seed is not None else 20260101)
+
+    # 按人分组排期：同一天的人排在一起，保证前一位的现场检查结束后下一位才开始。
+    groups: dict[tuple[date, str], list[Person]] = {}
+    for person in people:
+        try:
+            day = date.fromisoformat(person.data["exam_date"]) if person.data.get("exam_date") else default_day
+        except ValueError:
+            person.problems.append(f"体检日期「{person.data['exam_date']}」不是 YYYY-MM-DD 格式")
+            day = default_day
+        start = person.data.get("start_time") or start_time
+        groups.setdefault((day, start), []).append(person)
+
+    plans: dict[int, object] = {}
+    for (day, start), members in groups.items():
+        try:
+            batch = plan_batch(day, [member.data["case_sequence"] for member in members], start, generator)
+            for plan in batch:
+                check_plan(plan)
+        except ValueError as exc:
+            for member in members:
+                member.problems.append(str(exc))
+            continue
+        for member, plan in zip(members, batch):
+            plans[id(member)] = plan
+
+    reports, errors = [], []
+    for index, person in enumerate(people):
+        plan = plans.get(id(person))
+        if plan is None:
+            errors.append(f"第 {person.row} 行 {person.name}：{'；'.join(person.problems) or '排期失败'}")
+            continue
+        day = plan.collected[list(panels)[0]].date()
+        try:
+            data = build_person(person, panels, day, generator)
+            # 表里写死的时间优先，没写的用排期结果。
+            planned = plan.as_fields()
+            for key, value in planned.items():
+                if key in ("case_sequence", "ecg_record"):
+                    continue
+                data.setdefault(key, value)
+            data["case_sequence"] = person.data["case_sequence"]
+            data["ecg_record"] = plan.record_no
+            if not data.get("ecg_time"):
+                data["ecg_time"] = plan.ecg.strftime("%Y-%m-%d %H:%M:%S")
+            for panel in panels:
+                for key in ("collected", "reported", "printed"):
+                    data.setdefault(f"{panel}:{key}", planned.get(f"{panel}:{key}", ""))
+                if not data.get(f"{panel}:number"):
+                    # 每人的两张检验单短编号错开，同一人内不重复。
+                    offset = 2 * index + list(panels).index(panel)
+                    data[f"{panel}:number"] = f"{offset % 99 + 1:02d}"
+            rows = review_fields(day, data, panels)
+            bad = [row for row in rows if row.status == INVALID]
+            if bad:
+                raise ValueError("；".join(f"{row.label}：{row.detail}" for row in bad))
+            content = render_xindu_draft(template, rows, assume_exam_day=True)
+            reports.append((f"{person.name}_{day.isoformat()}_体检报告.docx", content))
+        except (ValueError, OSError) as exc:
+            errors.append(f"第 {person.row} 行 {person.name}：{exc}")
+    return reports, errors
+
+
+def bundle(reports: Iterable[tuple[str, bytes]]) -> bytes:
+    """把多份报告打成一个 zip，重名自动加序号。"""
+    output = BytesIO()
+    seen = {}
+    with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+        for name, content in reports:
+            if name in seen:
+                seen[name] += 1
+                stem, _, suffix = name.rpartition(".")
+                name = f"{stem}({seen[name]}).{suffix}"
+            else:
+                seen[name] = 0
+            archive.writestr(name, content)
+    return output.getvalue()

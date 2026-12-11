@@ -1009,7 +1009,7 @@ def step2_replace(doc_path, dry_run=False, replacements=None):
 # ============================================================
 
 def main():
-    doc_path = "/Users/zhaoshuqing/Desktop/体检报告/郑万军.docx"
+    doc_path = "/Users/zhaoshuqing/Desktop/workspaces/体检报告/郑万军.docx"
 
     if len(sys.argv) < 2:
         step1_analyze(doc_path)
