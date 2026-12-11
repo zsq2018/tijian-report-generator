@@ -59,7 +59,7 @@ class XinduBatchTests(unittest.TestCase):
         # 体重和四项体检实测值可以不填（留空显示「—」或自动配体重）。
         self.assertEqual(
             set(SIMPLE_COLUMNS) - set(REQUIRED),
-            {"体重", "电话", "收缩压", "舒张压", "左眼视力", "右眼视力"},
+            {"体重", "体重指数", "电话", "收缩压", "舒张压", "左眼视力", "右眼视力"},
         )
 
     def test_reads_rows_and_skips_blanks(self):

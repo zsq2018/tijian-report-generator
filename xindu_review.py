@@ -312,6 +312,17 @@ def review_fields(
         add("体重指数 BMI", bmi, "kg/m²")
     else:
         add("体重指数 BMI", unit="kg/m²")
+    # 表里手填了体重指数就以手填的为准，覆盖上面按身高体重算出来的值。
+    manual_bmi = text("bmi")
+    if manual_bmi:
+        try:
+            value = result_decimal(manual_bmi, "体重指数")
+            if value <= 0:
+                raise ValueError("体重指数须为大于 0 的数值")
+        except ValueError as exc:
+            add("体重指数 BMI", manual_bmi, "kg/m²", status=INVALID, detail=str(exc))
+        else:
+            add("体重指数 BMI", format(value, "f"), "kg/m²")
     for key, label, unit in MEASUREMENTS[2:]:
         number(key, label, unit)
     summary = parse("summary_date", "总检日期", lambda value: date_value(value, "总检日期"))
