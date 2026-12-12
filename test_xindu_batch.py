@@ -53,14 +53,42 @@ class XinduBatchTests(unittest.TestCase):
         self.assertEqual(len(book.sheetnames), 2)  # 数据表 + 填写说明
 
     def test_template_columns_are_all_optional_but_name_id_height(self):
-        # 简化模板留下的列，除姓名/身份证/身高外都必须能留空。
+        # 模板里的列都要能被读取；除姓名/身份证/身高外都可以留空。
         for column in SIMPLE_COLUMNS:
             self.assertIn(column, HEADERS)
-        # 体重和四项体检实测值可以不填（留空显示「—」或自动配体重）。
         self.assertEqual(
             set(SIMPLE_COLUMNS) - set(REQUIRED),
-            {"体重", "体重指数", "电话", "收缩压", "舒张压", "左眼视力", "右眼视力"},
+            {
+                "体重", "体重指数", "电话", "收缩压", "舒张压",
+                "左眼视力", "右眼视力", "体检日期", "采集时间",
+            },
         )
+
+    def test_each_person_keeps_own_date_and_collection_time(self):
+        # 不同人可以不同日期、不同采集时间；报告时间按采集时间往后推。
+        source = workbook(
+            person("甲", "510101198309050013", 体检日期="2026-12-10", 采集时间="08:00"),
+            person("乙", "510101198507070031", 体检日期="2026-12-11", 采集时间="14:15"),
+        )
+        reports, errors = generate(source, seed=5)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(reports), 2)
+        first = Document(BytesIO(reports[0][1]))
+        second = Document(BytesIO(reports[1][1]))
+        self.assertIn("2026-12-10", first.paragraphs[45].text)
+        self.assertIn("08:00", first.paragraphs[45].text)
+        self.assertIn("2026-12-11", second.paragraphs[45].text)
+        self.assertIn("14:15", second.paragraphs[45].text)
+
+    def test_date_accepts_slash_format(self):
+        source = workbook(
+            person("甲", "510101198309050013", 体检日期="2026/12/11", 采集时间="9:30"),
+        )
+        reports, errors = generate(source, seed=5)
+        self.assertEqual(errors, [])
+        doc = Document(BytesIO(reports[0][1]))
+        self.assertIn("2026-12-11", doc.paragraphs[45].text)
+        self.assertIn("09:30", doc.paragraphs[45].text)
 
     def test_reads_rows_and_skips_blanks(self):
         source = workbook(

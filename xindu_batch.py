@@ -47,13 +47,15 @@ HEADERS = {
     "生化编号": "生化检验:number",
     "血常规编号": "血常规:number",
     "开始时间": "start_time",
+    "采集时间": "start_time",
 }
 REQUIRED = ("姓名", "身份证号", "身高")
-# 下载模板时给这几列：必填项 + 体检表上的实测值。
-# 实测值留空会显示「—」，不编造；其余（流水、时间、编号、化验结果）由系统自动生成。
+# 下载模板时给这几列：必填项 + 体检表上的实测值 + 日期和采集时间。
+# 日期、采集时间由用户定，报告和打印时间按采集时间往后推；其余自动生成。
 SIMPLE_COLUMNS = (
     "姓名", "身份证号", "身高", "体重", "体重指数", "电话",
     "收缩压", "舒张压", "左眼视力", "右眼视力",
+    "体检日期", "采集时间",
 )
 
 
@@ -83,7 +85,7 @@ def template_bytes() -> bytes:
         sheet.column_dimensions[get_column_letter(cell.column)].width = 18
     sheet.append([
         "张三（示例，请替换）", "510101198309050013", "173", "130", "21.72", "13800000000",
-        "117", "76", "5.0", "5.1",
+        "117", "76", "5.0", "5.1", "2026-12-10", "08:00",
     ])
     sheet.freeze_panes = "A2"
 
@@ -98,9 +100,13 @@ def template_bytes() -> bytes:
         ("电话", "手机号"),
         ("收缩压 / 舒张压", "单位 mmHg；留空自动补正常值"),
         ("左眼视力 / 右眼视力", "留空自动补 5.0 以上"),
+        ("体检日期", "必填，写 2026-12-10 或 2026/12/10；不同人可以是不同日期"),
+        ("采集时间", "必填，写 08:00 这种格式；同一人两张单子都用它"),
         ("", ""),
         ("以下都自动生成，不用填：", ""),
-        ("体检日期", "用页面上选的日期"),
+        ("接收时间", "跟采集时间一致"),
+        ("报告时间", "采集时间 + 约 2 小时"),
+        ("打印时间", "报告时间 + 3–6 分钟"),
         ("病员号流水", "按表格顺序依次排，不会重复"),
         ("采集／报告／打印时间", "按顺序错开，报告约晚 2 小时，打印晚 3–6 分钟"),
         ("两张检验单编号", "自动错开"),
@@ -245,6 +251,35 @@ def _sequence_plan(people: Iterable[Person], start_sequence: int) -> None:
         candidate += 1
 
 
+def _parse_day(text: str) -> date:
+    """支持 2026-12-10、2026/12/10、2026.12.10、2026年12月10日 等写法。"""
+    raw = str(text).strip()
+    if not raw:
+        raise ValueError("空日期")
+    # Excel 日期单元格读出来可能是 2026-12-10 00:00:00，先砍掉时间部分。
+    raw = raw.split(" ")[0].split("T")[0]
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d", "%Y%m%d", "%Y年%m月%d日"):
+        try:
+            return datetime.strptime(raw, fmt).date()
+        except ValueError:
+            continue
+    raise ValueError(raw)
+
+
+def _parse_clock(text: str) -> str:
+    """把 8:00、08:00、8：00 统一成 08:00；看不懂就返回空串。"""
+    raw = str(text).strip().replace("：", ":")
+    if not raw:
+        return ""
+    match = re.fullmatch(r"(\d{1,2}):(\d{2})(?::\d{2})?", raw)
+    if not match:
+        return ""
+    hour, minute = int(match[1]), int(match[2])
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return ""
+    return f"{hour:02d}:{minute:02d}"
+
+
 def _pick(value: str, low, high, rng: random.Random, *, decimals: int = 0) -> str:
     """留空就取正常范围内的一个值；填了就原样返回，绝不改写。"""
     if value and str(value).strip():
@@ -309,12 +344,13 @@ def generate(
     # 按人分组排期：同一天的人排在一起，保证前一位的现场检查结束后下一位才开始。
     groups: dict[tuple[date, str], list[Person]] = {}
     for person in people:
+        raw_day = person.data.get("exam_date", "")
         try:
-            day = date.fromisoformat(person.data["exam_date"]) if person.data.get("exam_date") else default_day
+            day = _parse_day(raw_day) if raw_day else default_day
         except ValueError:
-            person.problems.append(f"体检日期「{person.data['exam_date']}」不是 YYYY-MM-DD 格式")
+            person.problems.append(f"体检日期「{raw_day}」看不懂，请用 2026-12-10 或 2026/12/10 格式")
             day = default_day
-        start = person.data.get("start_time") or start_time
+        start = _parse_clock(person.data.get("start_time", "")) or start_time
         groups.setdefault((day, start), []).append(person)
 
     plans: dict[int, object] = {}
