@@ -141,6 +141,27 @@ def _text(value) -> str:
     return str(value).strip()
 
 
+# 这几列必须保留一位小数：Excel 把 5.0 存成数字 5，直接读会丢小数点。
+ONE_DECIMAL = {"vision_left", "vision_right", "bmi"}
+
+
+def _measured(value, key: str) -> str:
+    """读体检数值；视力、体重指数这类要保留一位小数。"""
+    if value is None:
+        return ""
+    if key in ONE_DECIMAL:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return f"{float(value):.1f}"
+        raw = str(value).strip()
+        if not raw:
+            return ""
+        try:
+            return f"{float(raw):.1f}"
+        except ValueError:
+            return raw
+    return _text(value)
+
+
 def read_workbook(source: bytes) -> list[Person]:
     """读 Excel，跳过空行；表头缺列时直接报错，避免错位。"""
     book = openpyxl.load_workbook(BytesIO(source), data_only=True)
@@ -161,7 +182,7 @@ def read_workbook(source: bytes) -> list[Person]:
         if not any(_text(value) for value in row if value is not None):
             continue
         data = {
-            key: _text(values.get(column))
+            key: _measured(values.get(column), key)
             for column, key in HEADERS.items()
             if _text(values.get(column))
         }
