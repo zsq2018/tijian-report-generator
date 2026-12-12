@@ -89,8 +89,19 @@ def template_bytes() -> bytes:
         "张三（示例，请替换）", "510101198309050013", "173", "130", "21.72", "13800000000",
         "117", "76", "5.0", "5.1", "2026-12-10", "08:00", "2612100011", "06",
     ])
-    # 视力和体重指数列设成数值格式，否则 Excel 会把 5.0 显示成 5。
-    for column, code in (("左眼视力", "0.0"), ("右眼视力", "0.0"), ("体重指数", "0.00")):
+    # 每列按内容设格式，否则 Excel 会吃掉 5.0 的小数点和 08 的前导零。
+    TEXT_COLUMNS = (
+        "身份证号", "电话", "体检日期", "采集时间", "病员号", "检验单编号",
+    )
+    DECIMAL_COLUMNS = (("左眼视力", "0.0"), ("右眼视力", "0.0"), ("体重指数", "0.00"))
+    for column in TEXT_COLUMNS:
+        index = list(SIMPLE_COLUMNS).index(column) + 1
+        letter = get_column_letter(index)
+        for row in range(2, 501):
+            cell = sheet[f"{letter}{row}"]
+            cell.number_format = "@"
+            cell.alignment = Alignment(horizontal="left")
+    for column, code in DECIMAL_COLUMNS:
         index = list(SIMPLE_COLUMNS).index(column) + 1
         letter = get_column_letter(index)
         for row in range(2, 501):
@@ -168,6 +179,18 @@ def _measured(value, key: str) -> str:
     return _text(value)
 
 
+# 这几列必须补回两位：Excel 把 08 存成数字 8，前导零会丢。
+TWO_DIGITS = {"lab_number"}
+
+
+def _padded(value, key: str) -> str:
+    """检验单编号这类两位数字，读成 8 也要还原成 08。"""
+    text = _text(value)
+    if key in TWO_DIGITS and text.isdigit() and len(text) == 1:
+        return f"0{text}"
+    return text
+
+
 def read_workbook(source: bytes) -> list[Person]:
     """读 Excel，跳过空行；表头缺列时直接报错，避免错位。"""
     book = openpyxl.load_workbook(BytesIO(source), data_only=True)
@@ -188,7 +211,7 @@ def read_workbook(source: bytes) -> list[Person]:
         if not any(_text(value) for value in row if value is not None):
             continue
         data = {
-            key: _measured(values.get(column), key)
+            key: _padded(_measured(values.get(column), key), key)
             for column, key in HEADERS.items()
             if _text(values.get(column))
         }
