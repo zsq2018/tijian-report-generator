@@ -167,12 +167,14 @@ def _text(value) -> str:
     return str(value).strip()
 
 
-# 这几列必须保留一位小数：Excel 把 5.0 存成数字 5，直接读会丢小数点。
-ONE_DECIMAL = {"vision_left", "vision_right", "bmi"}
+# 视力固定一位小数（Excel 把 5.0 存成 5，直接读会丢小数点）。
+ONE_DECIMAL = {"vision_left", "vision_right"}
+# 体重指数原样保留用户填的位数（21.72 就是 21.72），留空时才由系统算。
+TWO_DECIMAL = {"bmi"}
 
 
 def _measured(value, key: str) -> str:
-    """读体检数值；视力、体重指数这类要保留一位小数。"""
+    """读体检数值；视力补足一位小数，BMI 保留填写的小数位。"""
     if value is None:
         return ""
     if key in ONE_DECIMAL:
@@ -185,6 +187,12 @@ def _measured(value, key: str) -> str:
             return f"{float(raw):.1f}"
         except ValueError:
             return raw
+    if key in TWO_DECIMAL:
+        raw = str(value).strip() if not isinstance(value, float) else str(value)
+        if not raw:
+            return ""
+        # 原样保留：填 21.72 就是 21.72，填 21.7 就是 21.7，不擅自补零或截断。
+        return raw
     return _text(value)
 
 
