@@ -89,6 +89,12 @@ def template_bytes() -> bytes:
         "张三（示例，请替换）", "510101198309050013", "173", "130", "21.72", "13800000000",
         "117", "76", "5.0", "5.1", "2026-12-10", "08:00", "2612100011", "06",
     ])
+    # 视力和体重指数列设成数值格式，否则 Excel 会把 5.0 显示成 5。
+    for column, code in (("左眼视力", "0.0"), ("右眼视力", "0.0"), ("体重指数", "0.00")):
+        index = list(SIMPLE_COLUMNS).index(column) + 1
+        letter = get_column_letter(index)
+        for row in range(2, 501):
+            sheet[f"{letter}{row}"].number_format = code
     sheet.freeze_panes = "A2"
 
     notes = book.create_sheet("填写说明")
