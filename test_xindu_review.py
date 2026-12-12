@@ -37,9 +37,14 @@ class XinduReviewTests(unittest.TestCase):
         self.assertEqual(rows["血常规", "编号（No.）"].value, "09")
         for panel in PANELS:
             self.assertEqual(rows[panel, "病员号（Case No.）"].value, "2612100011")
-        # 病历号跟随病员号同一流水，不再是待填项。
-        self.assertEqual(rows["心电图", "病历号"].value, "202612100011")
-        self.assertEqual(rows["心电图", "病历号"].status, "已录入")
+        # 病历号是独立编号，不再由病员号推出来。
+        self.assertEqual(rows["心电图", "病历号"].value, "")
+
+    def test_case_number_can_be_supplied_directly(self):
+        # 表里直接给 10 位病员号时原样使用，不受流水影响。
+        rows = rows_for(case_sequence="11", case_number="2612100077")
+        for panel in PANELS:
+            self.assertEqual(rows[panel, "病员号（Case No.）"].value, "2612100077")
 
     def test_missing_or_invalid_shared_sequence_does_not_assign_a_number(self):
         for sequence, status in (("", PENDING), ("100", INVALID)):
@@ -121,13 +126,12 @@ class XinduReviewTests(unittest.TestCase):
                 })
                 self.assertEqual(("生化检验", "时间顺序") in rows, bad)
 
-    def test_ecg_record_follows_case_number_and_after_collection(self):
-        rows = rows_for(case_sequence="11", ecg_record="202612100011", ecg_time="09:38:52",
+    def test_ecg_record_is_independent_and_after_collection(self):
+        rows = rows_for(case_sequence="11", ecg_record="202612100020", ecg_time="09:38:52",
                         **{"生化检验:collected": "08:00"})
-        self.assertEqual(rows["心电图", "病历号"].value, "202612100011")
+        self.assertEqual(rows["心电图", "病历号"].value, "202612100020")
+        # 病历号不再跟病员号绑定，填什么就是什么。
         self.assertNotIn(("心电图", "病历号与病员号"), rows)
-        rows = rows_for(case_sequence="11", ecg_record="202612100012")
-        self.assertEqual(rows["心电图", "病历号与病员号"].status, INVALID)
         rows = rows_for(case_sequence="11", **{"生化检验:collected": "08:00"}, ecg_time="07:50:00")
         self.assertEqual(rows["心电图", "检查时间顺序"].status, INVALID)
 

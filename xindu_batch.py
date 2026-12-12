@@ -42,6 +42,8 @@ HEADERS = {
     "左眼视力": "vision_left",
     "右眼视力": "vision_right",
     "体检日期": "exam_date",
+    "病员号": "case_number",
+    "检验单编号": "lab_number",
     "病员号流水": "case_sequence",
     "心电图心率": "ecg_hr",
     "生化编号": "生化检验:number",
@@ -55,7 +57,7 @@ REQUIRED = ("姓名", "身份证号", "身高")
 SIMPLE_COLUMNS = (
     "姓名", "身份证号", "身高", "体重", "体重指数", "电话",
     "收缩压", "舒张压", "左眼视力", "右眼视力",
-    "体检日期", "采集时间",
+    "体检日期", "采集时间", "病员号", "检验单编号",
 )
 
 
@@ -85,7 +87,7 @@ def template_bytes() -> bytes:
         sheet.column_dimensions[get_column_letter(cell.column)].width = 18
     sheet.append([
         "张三（示例，请替换）", "510101198309050013", "173", "130", "21.72", "13800000000",
-        "117", "76", "5.0", "5.1", "2026-12-10", "08:00",
+        "117", "76", "5.0", "5.1", "2026-12-10", "08:00", "2612100011", "06",
     ])
     sheet.freeze_panes = "A2"
 
@@ -102,6 +104,8 @@ def template_bytes() -> bytes:
         ("左眼视力 / 右眼视力", "留空自动补 5.0 以上"),
         ("体检日期", "必填，写 2026-12-10 或 2026/12/10；不同人可以是不同日期"),
         ("采集时间", "必填，写 08:00 这种格式；同一人两张单子都用它"),
+        ("病员号", "必填，12 位，例如 2612100011；心电图病历号自动跟着变"),
+        ("检验单编号", "必填，只填第一张的 2 位编号，第二张自动加 2–3"),
         ("", ""),
         ("以下都自动生成，不用填：", ""),
         ("接收时间", "跟采集时间一致"),
@@ -388,10 +392,22 @@ def generate(
             for panel in panels:
                 for key in ("collected", "reported", "printed"):
                     data.setdefault(f"{panel}:{key}", planned.get(f"{panel}:{key}", ""))
-                if not data.get(f"{panel}:number"):
-                    # 每人的两张检验单短编号错开，同一人内不重复。
-                    offset = 2 * index + list(panels).index(panel)
-                    data[f"{panel}:number"] = f"{offset % 99 + 1:02d}"
+            # 编号：表里给了第一个，第二张在它基础上加 2–3；没给才自动排。
+            first_number = person.data.get("lab_number", "").strip()
+            if first_number.isdigit():
+                base = int(first_number)
+                for step, panel in enumerate(panels):
+                    if step == 0:
+                        value = base
+                    else:
+                        value = base + generator.randint(2, 3)
+                    data[f"{panel}:number"] = f"{value:02d}"
+            else:
+                for panel in panels:
+                    if not data.get(f"{panel}:number"):
+                        # 每人的两张检验单短编号错开，同一人内不重复。
+                        offset = 2 * index + list(panels).index(panel)
+                        data[f"{panel}:number"] = f"{offset % 99 + 1:02d}"
             rows = review_fields(day, data, panels)
             bad = [row for row in rows if row.status == INVALID]
             if bad:

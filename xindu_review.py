@@ -329,13 +329,21 @@ def review_fields(
     if summary is not None:
         add("总检日期", summary.isoformat())
 
-    sequence = text("case_sequence")
+    # 病员号：表里直接给了就原样用，没给才按日期+流水拼。
     number_text = case_error = ""
-    if sequence:
+    direct = text("case_number")
+    if direct:
         try:
-            number_text = case_number(exam_date, sequence)
+            number_text = fixed_digits(direct, 10, "病员号")
         except ValueError as exc:
             case_error = str(exc)
+    else:
+        sequence = text("case_sequence")
+        if sequence:
+            try:
+                number_text = case_number(exam_date, sequence)
+            except ValueError as exc:
+                case_error = str(exc)
 
     for section, items in panels.items():
         seq = parse(f"{section}:number", "编号（No.）", lambda value: fixed_digits(value, 2, "检验单短编号"))
@@ -369,18 +377,10 @@ def review_fields(
             add(label, value, item.unit, item.reference, status=status)
 
     section = "心电图"
-    # 病历号与病员号同一流水：年份写四位，其余照旧（20 + 10 位病员号）。
-    expected_record = f"20{number_text}" if number_text else ""
+    # 病历号是独立编号，由系统按当天顺序排，不跟病员号绑定。
     record = parse("ecg_record", "病历号", lambda value: fixed_digits(value, 12, "心电图病历号"))
     if record is not None:
         add("病历号", record)
-        if expected_record and record != expected_record:
-            add(
-                "病历号与病员号", record, status=INVALID,
-                detail=f"应与病员号一致（{expected_record}）",
-            )
-    elif expected_record:
-        add("病历号", expected_record)
     number("ecg_hr", "平均心率", "bpm")
     ecg_time = parse("ecg_time", "检查时间", lambda value: time_value(exam_date, value, "心电图检查时间", seconds=True))
     if ecg_time is not None:
