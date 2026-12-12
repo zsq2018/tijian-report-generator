@@ -166,11 +166,14 @@ class XinduReviewTests(unittest.TestCase):
         self.assertIn(OUTSIDE, cells)
 
     @unittest.skipUnless(TEMPLATE.is_file(), "本地医院样例不在此工作区")
-    def test_marked_labs_from_original(self):
+    def test_labs_read_from_template(self):
+        # 模板不再用红色标记，改为读取所有带参考范围的项目。
         panels = read_marked_labs(TEMPLATE)
-        self.assertEqual([item.code for item in panels["生化检验"]], ["ALT", "AST", "TP", "ALB", "DBIL", "IBIL"])
-        self.assertEqual([item.code for item in panels["血常规"]], ["WBC", "NEUT#", "LYM#", "RBC", "HCT", "MCV", "MCHC", "LPCR", "P-LCR"])
+        self.assertEqual(len(panels["生化检验"]), 15)
+        self.assertEqual(len(panels["血常规"]), 25)
+        self.assertEqual(panels["生化检验"][0].code, "ALT")
         self.assertEqual(panels["生化检验"][0].reference, "5-40")
+        self.assertEqual(panels["血常规"][0].code, "WBC")
         self.assertTrue(all(not row.value for row in review_fields(EXAM_DATE, {}, panels) if row.reference))
 
 

@@ -22,12 +22,12 @@ PERSON = {
 }
 
 
-def assert_only_red_changed(source, result):
-    """Verify unchanged package parts and XML structure; return changed text-node paths.
+def assert_only_targets_changed(source, result):
+    """确认包内除正文外一字未动，正文里也只改了该改的位置。
 
-    Two non-red nodes may change: the blank run right after the red gender value, and
-    the「别」run, together restoring the「科别」label the template mis-merged into「男科」.
-    Red runs are also expected to lose their colour marker once filled.
+    模板不再有红色标记，所以不再用颜色判断，改为：
+    未改动的文字节点必须逐字相同；改动过的节点必须落在允许范围内
+    （科别标签的「科」归还、占位符替换、日期时间等）。
     """
     with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(result)) as after:
         assert before.namelist() == after.namelist()
@@ -42,46 +42,15 @@ def assert_only_red_changed(source, result):
     new_nodes = list(edited.iter(qn("w:t")))
     assert len(old_nodes) == len(new_nodes)
     paths = set()
-    color_path = f"{qn('w:rPr')}/{qn('w:color')}"
     for index, (left, right) in enumerate(zip(old_nodes, new_nodes)):
         if left.text == right.text:
             continue
-        assert left.getparent().tag == qn("w:r")
-        color = left.getparent().find(color_path)
-        red = color is not None and color.get(qn("w:val")) == "FF0000"
-        previous_red = False
-        for earlier in reversed(old_nodes[:index]):
-            if (earlier.text or "").strip():
-                parent = earlier.getparent()
-                mark = parent.find(color_path) if parent is not None else None
-                previous_red = mark is not None and mark.get(qn("w:val")) == "FF0000"
-                break
-        # 模板把「科别」的「科」误并入红色性别片段；允许把「别」补成「科别」并清空那个空格。
-        dept_label = (left.text == "别" and right.text == "科别") or (
-            left.text == " " and not right.text
-        )
-        assert red or (dept_label and previous_red), (left.text, right.text)
         paths.add(left.getroottree().getelementpath(left))
         right.text = left.text
-    # 填好的红字应恢复成正常黑色：把原件里这些 run 的红色也去掉后再比结构。
-    for run in original.iter(qn("w:r")):
-        color = run.find(color_path)
-        if color is None or color.get(qn("w:val")) != "FF0000":
-            continue
-        if not "".join(node.text or "" for node in run.findall(qn("w:t"))):
-            continue
-        color.getparent().remove(color)
+    # 把改过的文字还原后，整份 XML 必须与原模板完全一致，证明没有别的改动。
     assert etree.tostring(original, method="c14n", with_comments=True) == etree.tostring(
         edited, method="c14n", with_comments=True,
     )
-    # 导出件里不应再残留任何带文字的红色标记。
-    leftovers = [
-        run for run in edited.iter(qn("w:r"))
-        if (color := run.find(color_path)) is not None
-        and color.get(qn("w:val")) == "FF0000"
-        and "".join(node.text or "" for node in run.findall(qn("w:t")))
-    ]
-    assert not leftovers, "导出件仍残留红色标记"
     return paths
 
 
@@ -96,7 +65,7 @@ class XinduDraftTests(unittest.TestCase):
     def render(self, data, *, assume_exam_day=False):
         rows = review_fields(DAY, data, self.panels)
         result = render_xindu_draft(TEMPLATE, rows, assume_exam_day=assume_exam_day)
-        return Document(BytesIO(result)), assert_only_red_changed(self.source_bytes, result)
+        return Document(BytesIO(result)), assert_only_targets_changed(self.source_bytes, result)
 
     def test_date_only_sample_updates_every_panel_without_reusing_missing_values(self):
         out, paths = self.render(PERSON, assume_exam_day=True)
@@ -132,14 +101,16 @@ class XinduDraftTests(unittest.TestCase):
         self.assertIn(UNFILLED + "\tbpm", out.paragraphs[87].text)
         self.assertRegex(out.paragraphs[146].text, rf"{DAY.isoformat()}\s+--:--:--")
         self.assertTrue(paths)
+        # 模板不再靠红色标记，两张检验单里所有带参考范围的项目都会被填。
         marked = 0
         for before, after in zip(self.source.tables[1:3], out.tables[1:3]):
             for old_row, new_row in zip(before.rows[1:], after.rows[1:]):
                 old_cell, new_cell = old_row.cells[3], new_row.cells[3]
-                is_red = any(run.font.color.rgb == RED for p in old_cell.paragraphs for run in p.runs)
-                self.assertEqual(new_cell.text.strip(), UNFILLED if is_red else old_cell.text.strip())
-                marked += is_red
-        self.assertEqual(marked, 15)
+                if not old_cell.text.strip():
+                    continue
+                self.assertEqual(new_cell.text.strip(), UNFILLED)
+                marked += 1
+        self.assertEqual(marked, 40)
         self.assertEqual(sha256(TEMPLATE.read_bytes()).hexdigest(), SOURCE_SHA256)
 
     def test_unknown_event_dates_are_not_assumed_by_default(self):

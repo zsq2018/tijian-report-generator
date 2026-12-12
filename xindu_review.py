@@ -35,7 +35,10 @@ class LabItem:
 
 
 def read_marked_labs(path: Path) -> dict[str, tuple[LabItem, ...]]:
-    """Read only metadata and direct red marks; never return sample results."""
+    """读取两张检验单里要填结果的项目。
+
+    模板不再用红色标记，改为读取表内所有带参考范围的结果行。
+    """
     panels = {}
     for table in Document(str(path)).tables:
         headers = [cell.text.strip() for cell in table.rows[0].cells]
@@ -48,27 +51,25 @@ def read_marked_labs(path: Path) -> dict[str, tuple[LabItem, ...]]:
             codes = set()
             for row in table.rows[1:]:
                 cells = row.cells
-                result_cell = cells[headers.index(result_header)]
-                if not any(
-                    run.font.color.rgb == RED and run.text.strip()
-                    for paragraph in result_cell.paragraphs
-                    for run in paragraph.runs
-                ):
-                    continue
                 code = cells[headers.index("英文名称")].text.strip()
                 label = cells[headers.index("中文名称")].text.strip().lstrip("*")
                 unit = cells[headers.index("单位")].text.strip()
                 reference = cells[headers.index(ref_header)].text.strip()
                 bounds = REFERENCE.fullmatch(reference)
-                if not code or not label or not bounds or code in codes:
-                    raise ValueError(f"无法识别{panel}标红项目或参考范围")
+                if not code or not label:
+                    continue
+                if not bounds:
+                    # 参考范围看不懂的行（合计、备注等）跳过，不当成化验项。
+                    continue
+                if code in codes:
+                    raise ValueError(f"{panel}项目 {code} 重复")
                 lower, upper = map(Decimal, bounds.groups())
                 if lower > upper:
                     raise ValueError(f"{panel}项目 {code} 的参考范围上下限顺序错误")
                 items.append(LabItem(code, label, unit, reference, lower, upper))
                 codes.add(code)
             if not items:
-                raise ValueError(f"{panel}表内没有标红结果")
+                raise ValueError(f"{panel}表内没有可填结果的项目")
             panels[panel] = tuple(items)
     if panels.keys() != LAB_HEADERS.keys():
         raise ValueError("未找到两张预期的检验结果表")
@@ -278,7 +279,12 @@ def review_fields(
     details = parse("idcard", "身份证号", lambda value: id_details(value, exam_date))
     if details is not None:
         add("身份证号", text("idcard").upper())
-    add("性别", details[1] if details else "")
+    # 性别以表格里填的为准；没填就按身份证倒数第二位推。
+    manual_gender = text("gender").strip()
+    if manual_gender and manual_gender not in ("男", "女"):
+        add("性别", manual_gender, status=INVALID, detail="性别只能填「男」或「女」")
+    else:
+        add("性别", manual_gender or (details[1] if details else ""))
     add("年龄", details[0] if details else "", "岁")
     phone = text("phone")
     if phone and not re.fullmatch(r"1[3-9][0-9]{9}", phone):
