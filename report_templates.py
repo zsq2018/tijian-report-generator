@@ -31,9 +31,17 @@ REPORT_TEMPLATES = {
     ),
     "chengdu_first": ReportTemplate(
         "成都市第一人民医院（成都市中西医结合医院）体检报告",
-        NEW_TEMPLATES / "廖进10.22- -.docx",
+        _find(
+            NEW_TEMPLATES / "廖进10.22- -.docx",
+            ROOT / "中西结合医院第一人民医院体检报告" / "廖进10.22- -.docx",
+            ROOT / "成都市第一人民医院体检报告" / "廖进10.22- -.docx",
+        ),
     ),
     "chengdu_third": ReportTemplate(
-        "成都市第三人民医院体检报告", NEW_TEMPLATES / "林玉龙10.26-.docx"
+        "成都市第三人民医院体检报告",
+        _find(
+            NEW_TEMPLATES / "林玉龙10.26-.docx",
+            ROOT / "成都市第三人民医院体检报告" / "林玉龙10.26-.docx",
+        ),
     ),
 }
