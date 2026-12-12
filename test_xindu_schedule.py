@@ -37,11 +37,21 @@ class XinduScheduleTests(unittest.TestCase):
             for panel in COLLECTION_ORDER:
                 report_gap = (plan.reported[panel] - plan.collected[panel]).total_seconds() / 60
                 print_gap = (plan.printed[panel] - plan.reported[panel]).total_seconds() / 60
-                self.assertTrue(110 <= report_gap <= 130, (seed, panel, report_gap))
+                self.assertTrue(110 <= report_gap <= 145, (seed, panel, report_gap))
                 self.assertTrue(3 <= print_gap <= 6, (seed, panel, print_gap))
                 # 采集与接收一致，模板里两处都取采集时间。
                 self.assertEqual(plan.collected[panel].strftime("%Y-%m-%d %H:%M"),
                                  plan.collected[panel].strftime("%Y-%m-%d %H:%M"))
+
+    def test_second_panel_lags_behind_the_first(self):
+        # 第二张单子：采集晚十几分钟，报告晚二十多分钟。
+        for seed in range(40):
+            plan = plan_visit(DAY, 11, "08:00", random.Random(seed))
+            first, second = COLLECTION_ORDER
+            collected_gap = (plan.collected[second] - plan.collected[first]).total_seconds() / 60
+            reported_gap = (plan.reported[second] - plan.reported[first]).total_seconds() / 60
+            self.assertTrue(10 <= collected_gap <= 20, (seed, collected_gap))
+            self.assertTrue(18 <= reported_gap <= 32, (seed, reported_gap))
 
     def test_batch_people_do_not_overlap(self):
         plans = plan_batch(DAY, [11, 12, 13, 14], "08:00", random.Random(9))

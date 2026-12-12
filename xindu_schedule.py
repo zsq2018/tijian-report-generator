@@ -10,10 +10,13 @@ SHANGHAI = ZoneInfo("Asia/Shanghai")
 COLLECTION_ORDER = ("生化检验", "血常规")
 ECG = "心电图"
 # 同一人相邻两个项目之间的间隔（分钟），保证时间不重合。
-COLLECTION_GAP = (4, 9)
+# 第二张单子的采集时间比第一张晚十几分钟。
+COLLECTION_GAP = (12, 18)
 ECG_GAP = (8, 16)
 # 报告时间约比采集时间晚两小时；打印时间比报告时间晚 3–6 分钟。
 REPORT_DELAY = (115, 125)
+# 第二张单子的报告时间比第一张晚二十多分钟。
+REPORT_GAP = (20, 28)
 PRINT_DELAY = (3, 6)
 # 同一批下一个人开始前，留出前一位收尾的间隔。
 BATCH_GAP = (6, 14)
@@ -90,9 +93,11 @@ def plan_visit(exam_date: date, sequence, start="08:00", rng: Optional[random.Ra
             moment = moment + timedelta(minutes=generator.randint(*COLLECTION_GAP))
         collected[panel] = moment
         report = moment + timedelta(minutes=generator.randint(*REPORT_DELAY))
-        # 后采集的项目不会先出报告，避免同一人的报告时间倒挂。
-        if previous_report is not None and report <= previous_report:
-            report = previous_report + timedelta(minutes=generator.randint(1, 3))
+        # 第二张的报告时间要比第一张晚二十多分钟，不能贴太近。
+        if previous_report is not None:
+            earliest = previous_report + timedelta(minutes=generator.randint(*REPORT_GAP))
+            if report < earliest:
+                report = earliest
         reported[panel] = previous_report = report
         printed[panel] = report + timedelta(minutes=generator.randint(*PRINT_DELAY))
     ecg = max(collected.values()) + timedelta(minutes=generator.randint(*ECG_GAP))
@@ -121,7 +126,7 @@ def check_plan(plan: VisitPlan) -> None:
     for panel, stamp in plan.collected.items():
         if plan.reported[panel] <= stamp:
             raise ValueError(f"{panel}的报告时间必须晚于采集时间")
-        if not 100 <= (plan.reported[panel] - stamp).total_seconds() / 60 <= 140:
+        if not 100 <= (plan.reported[panel] - stamp).total_seconds() / 60 <= 145:
             raise ValueError(f"{panel}的报告时间应比采集时间晚约两小时")
         delay = (plan.printed[panel] - plan.reported[panel]).total_seconds() / 60
         if not 3 <= delay <= 6:
@@ -129,5 +134,13 @@ def check_plan(plan: VisitPlan) -> None:
     order = [plan.reported[panel] for panel in COLLECTION_ORDER]
     if order != sorted(order):
         raise ValueError("后采集的项目不能先出报告")
+    if len(COLLECTION_ORDER) == 2:
+        first, second = COLLECTION_ORDER
+        gap = (plan.collected[second] - plan.collected[first]).total_seconds() / 60
+        if not 10 <= gap <= 20:
+            raise ValueError("第二张单子的采集时间应比第一张晚十几分钟")
+        gap = (plan.reported[second] - plan.reported[first]).total_seconds() / 60
+        if not 18 <= gap <= 32:
+            raise ValueError("第二张单子的报告时间应比第一张晚二十多分钟")
     if plan.ecg <= max(plan.collected.values()):
         raise ValueError("心电图检查时间必须晚于采集时间")
