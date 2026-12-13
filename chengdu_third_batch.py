@@ -17,7 +17,6 @@ HEADERS = {
     "姓名": "name",
     "身份证号": "idcard",
     "性别": "gender",
-    "年龄": "age",
     "身高": "height",
     "体重": "weight",
     "收缩压": "sbp",
@@ -34,7 +33,7 @@ HEADERS = {
 REQUIRED = ("姓名", "身份证号")
 
 SIMPLE_COLUMNS = (
-    "姓名", "身份证号", "性别", "年龄", "身高", "体重",
+    "姓名", "身份证号", "性别", "身高", "体重",
     "收缩压", "舒张压", "体重指数", "左眼视力", "右眼视力",
     "体检日期", "健康档案号", "体检编号",
 )
@@ -96,7 +95,7 @@ def template_bytes() -> bytes:
     sheet.title = "体检人员"
     sheet.append(list(SIMPLE_COLUMNS))
     sheet.append([
-        "张三", "510101198309050013", "男", "43", "173", "65",
+        "张三", "510101198309050013", "男", "173", "65",
         "117", "76", "21.72", "5.0", "5.1", "2026-12-10", "D274146915", "202612100011",
     ])
     for column in TEXT_COLUMNS:
@@ -118,8 +117,7 @@ def template_bytes() -> bytes:
     for line in (
         ("姓名", "必填"),
         ("身份证号", "必填，18 位"),
-        ("性别", "填「男」或「女」；留空按身份证推算"),
-        ("年龄", "留空按身份证和体检日期自动算"),
+        ("性别", "可留空，按身份证号自动判定"),
         ("身高", "单位 cm；留空按体重推算"),
         ("体重", "单位 kg；留空按身高推算正常体重"),
         ("收缩压 / 舒张压", "留空自动补正常值"),
@@ -201,7 +199,8 @@ def build_person(person: Person) -> dict:
         gender = auto_gender
     gender = gender or auto_gender
 
-    age = data.get("age", "").strip() or auto_age
+    # 年龄一律按身份证和体检日期算，不采用表格里的手填值。
+    age = auto_age
 
     height = data.get("height", "").strip()
     weight = data.get("weight", "").strip()

@@ -32,10 +32,9 @@ def render_chengdu_third_review() -> None:
         left, right = st.columns(2)
         name = left.text_input("姓名", key="c3:name")
         idcard = right.text_input("身份证号", key="c3:idcard", max_chars=18)
-        col1, col2, col3 = st.columns(3)
-        gender = col1.selectbox("性别", ["", "男", "女"], key="c3:gender")
-        age = col2.text_input("年龄（留空自动算）", key="c3:age")
-        exam_day = col3.date_input("体检日期", value=date.today(), key="c3:day")
+        col1, col2 = st.columns(2)
+        gender = col1.selectbox("性别（留空按身份证判定）", ["", "男", "女"], key="c3:gender")
+        exam_day = col2.date_input("体检日期", value=date.today(), key="c3:day")
 
         st.markdown("#### 体检数据")
         col1, col2, col3 = st.columns(3)
@@ -69,7 +68,6 @@ def render_chengdu_third_review() -> None:
         "name": name.strip(),
         "idcard": idcard.strip().upper(),
         "gender": gender,
-        "age": age.strip(),
         "height": height.strip(),
         "weight": weight.strip(),
         "bmi": bmi.strip(),
@@ -81,7 +79,7 @@ def render_chengdu_third_review() -> None:
         "exam_no": exam_no.strip(),
         "exam_day": exam_day,
     }
-    # 留空的年龄、编号等按同一套规则补全，与批量生成保持一致。
+    # 年龄由身份证算出，编号等留空项按同一套规则补全。
     from chengdu_third_batch import Person, build_person
 
     person = Person(1, {k: ("" if v is None else str(v)) for k, v in data.items()})
