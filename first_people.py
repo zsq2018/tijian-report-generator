@@ -149,6 +149,14 @@ def _replace_by_content(paragraph, mapping: dict) -> bool:
     return changed
 
 
+def _id_details(idcard: str, exam_day: date) -> tuple[str, str]:
+    """从身份证第 17 位取性别，用出生日期和体检日期算足岁。"""
+    gender = "男" if int(idcard[16]) % 2 else "女"
+    birth = date(int(idcard[6:10]), int(idcard[10:12]), int(idcard[12:14]))
+    age = exam_day.year - birth.year - ((exam_day.month, exam_day.day) < (birth.month, birth.day))
+    return gender, str(age)
+
+
 def _pick(low: float, high: float, decimals: int, rng) -> float:
     span = high - low
     lo, hi = low + span * 0.22, high - span * 0.22
@@ -168,6 +176,9 @@ def _lab_values(rng) -> dict:
     ibil = _pick(4.0, 12.0, 1, rng)
     tbil = round(dbil + ibil, 1)
 
+    # AST 在两张表里都出现，取整后在两处写同一个数，避免出现两个值。
+    ast = int(_pick(16.0, 30.0, 1, rng))
+
     return {
         "glu": f"{_pick(4.2, 5.8, 2, rng):.2f}",
         "bun": f"{_pick(4.0, 7.2, 2, rng):.2f}",
@@ -181,11 +192,13 @@ def _lab_values(rng) -> dict:
         "dbil": f"{dbil:.1f}",
         "ibil": f"{ibil:.1f}",
         "alt": f"{_pick(14.0, 34.0, 1, rng):.1f}",
-        "ast": f"{_pick(16.0, 30.0, 1, rng):.1f}",
+        "ast": str(ast),
         "ggt": f"{_pick(14.0, 38.0, 1, rng):.1f}",
         "tc": f"{_pick(3.2, 5.0, 1, rng):.1f}",
         "tg": f"{_pick(0.7, 1.4, 2, rng):.2f}",
-        "ast2": str(rng.randint(18, 32)),
+        # 表 2 的「天门冬氨酸氨基转移酶」就是表 1 的谷草转氨酶（AST），
+        # 同一项目在两张表里必须一致，不能各随机各的。
+        "ast2": str(ast),
         "ldh": f"{_pick(130.0, 220.0, 1, rng):.1f}",
         "hbdh": f"{_pick(85.0, 160.0, 1, rng):.1f}",
         "alp": f"{_pick(50.0, 90.0, 1, rng):.1f}",
@@ -321,6 +334,11 @@ def render_first_people(path: Path, data: dict, *, seed: int | None = None) -> b
             raise ValueError(f"缺少{label}")
         return value
 
+    # 性别和年龄一律按身份证 + 体检日期算。
+    # 上层传什么都不影响结果，避免调用方传错导致报告里的年龄和身份证对不上。
+    idcard = need("idcard", "身份证号").upper()
+    gender, age = _id_details(idcard, day)
+
     # —— 首页 ——
     # 首页这一行有两个红组：体检编号、身份证号，按顺序取即可。
     head = doc.paragraphs[HEAD_PARA]
@@ -335,13 +353,13 @@ def render_first_people(path: Path, data: dict, *, seed: int | None = None) -> b
     name_para = doc.paragraphs[NAME_PARA]
     _replace_by_content(name_para, {
         OLD["name"]: need("name", "姓名"),
-        "男": need("gender", "性别"),
-        "女": need("gender", "性别"),
+        "男": gender,
+        "女": gender,
     })
     # 年龄在首页没标红，按内容直接改
     for run in name_para.runs:
         if run.text.strip() == OLD["age"]:
-            run.text = need("age", "年龄")
+            run.text = age
             break
 
     date_para = doc.paragraphs[DATE_PARA]
@@ -355,16 +373,16 @@ def render_first_people(path: Path, data: dict, *, seed: int | None = None) -> b
         mapping = {
             OLD["exam_no"]: need("exam_no", "体检编号"),
             OLD["name"]: need("name", "姓名"),
-            "男": need("gender", "性别"),
-            "女": need("gender", "性别"),
-            OLD["age"]: need("age", "年龄"),
+            "男": gender,
+            "女": gender,
+            OLD["age"]: age,
         }
         _replace_by_content(paragraph, mapping)
         # 该页性别没标红的情况，单独补
-        if "性别" in paragraph.text and need("gender", "性别") not in paragraph.text.split("年龄")[0][-6:]:
+        if "性别" in paragraph.text and gender not in paragraph.text.split("年龄")[0][-6:]:
             for run in paragraph.runs:
                 if run.text.strip() in ("男", "女") and not _is_red(run):
-                    run.text = need("gender", "性别")
+                    run.text = gender
                     break
 
     # —— 正文检查日期 ——
