@@ -96,7 +96,7 @@ def template_bytes() -> bytes:
     sheet.title = "体检人员"
     sheet.append(list(SIMPLE_COLUMNS))
     sheet.append([
-        "张三（示例，请替换）", "510101198309050013", "男", "43", "173", "65",
+        "张三", "510101198309050013", "男", "43", "173", "65",
         "117", "76", "21.72", "5.0", "5.1", "2026-12-10", "D274146915", "202612100011",
     ])
     for column in TEXT_COLUMNS:
