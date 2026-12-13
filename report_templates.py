@@ -8,6 +8,7 @@ XINDU_DIR = ROOT / "新都体检报告"
 SECOND_PEOPLE = "second_people"
 XINDU_THIRD = "xindu_third"
 CHENGDU_THIRD = "chengdu_third"
+CHENGDU_FIRST = "chengdu_first"
 
 
 def _find(*candidates: Path) -> Path:
@@ -30,7 +31,7 @@ REPORT_TEMPLATES = {
         "成都市新都区第三人民医院体检报告",
         _find(XINDU_DIR / "冷祯林11.3-.docx", NEW_TEMPLATES / "冷祯林11.3-.docx"),
     ),
-    "chengdu_first": ReportTemplate(
+    CHENGDU_FIRST: ReportTemplate(
         "成都市第一人民医院（成都市中西医结合医院）体检报告",
         _find(
             NEW_TEMPLATES / "廖进10.22- -.docx",
