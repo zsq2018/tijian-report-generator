@@ -142,10 +142,14 @@ def render_chengdu_third_batch() -> None:
 
     if st.button("批量生成全部报告", type="primary"):
         with st.spinner("正在生成…"):
-            reports, errors = generate(upload.getvalue())
+            reports, errors, notes = generate(upload.getvalue())
         if errors:
             st.error("以下人员未生成：")
             for line in errors:
+                st.write("- " + line)
+        if notes:
+            st.warning("以下数据本身前后对不上，已按你填写的原样保留，请核对：")
+            for line in notes:
                 st.write("- " + line)
         if reports:
             st.session_state["c3_reports"] = reports

@@ -48,6 +48,7 @@ class Person:
         self.row = row
         self.data = data
         self.problems: list[str] = []
+        self.notes: list[str] = []
 
 
 def _text(value) -> str:
@@ -214,6 +215,16 @@ def build_person(person: Person) -> dict:
     bmi = data.get("bmi", "").strip()
     if not bmi:
         bmi = f"{_bmi(float(height), float(weight)):.2f}"
+    else:
+        # 用户填的 BMI 一律原样保留，只在和身高体重对不上时提醒一句。
+        try:
+            expect = _bmi(float(height), float(weight))
+            if abs(expect - float(bmi)) > 0.5:
+                person.notes.append(
+                    f"填的 BMI {bmi} 与身高体重推算的 {expect:.2f} 不一致，已按填写的保留"
+                )
+        except ValueError:
+            pass
 
     import random
 
@@ -248,11 +259,11 @@ def build_person(person: Person) -> dict:
     }
 
 
-def generate(source: bytes, *, seed: int | None = None) -> tuple[list[tuple[str, bytes]], list[str]]:
-    """批量生成，返回 [(文件名, 内容)] 和错误列表。"""
+def generate(source: bytes, *, seed: int | None = None) -> tuple[list[tuple[str, bytes]], list[str], list[str]]:
+    """批量生成，返回 [(文件名, 内容)]、错误列表、提醒列表。"""
     template = REPORT_TEMPLATES[CHENGDU_THIRD].path
     people = read_workbook(source)
-    reports, errors = [], []
+    reports, errors, notes = [], [], []
     for person in people:
         if person.problems:
             errors.append(f"第 {person.row} 行 {person.data.get('name', '')}：" + "；".join(person.problems))
@@ -265,7 +276,9 @@ def generate(source: bytes, *, seed: int | None = None) -> tuple[list[tuple[str,
             continue
         name = f"{data['name']}_{data['exam_day']:%Y-%m-%d}_体检报告.docx"
         reports.append((name, content))
-    return reports, errors
+        for note in person.notes:
+            notes.append(f"第 {person.row} 行 {data['name']}：{note}")
+    return reports, errors, notes
 
 
 def bundle(reports) -> bytes:

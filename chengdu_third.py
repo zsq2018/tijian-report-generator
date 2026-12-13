@@ -62,27 +62,70 @@ DATE_SLOTS = (
 
 # —— 随机生成的化验项：(表, 行, 列, 参考范围所在单元格, 小数位) ——
 # 参考范围直接从模板同一行的相邻单元格读取，避免抄错。
-LAB_SLOTS = (
-    (1, 2, 1, 4, 0),    # 心率（参考范围在同行第 4 列）
-    (1, 28, 0, 3, 2),   # 葡萄糖
-    (1, 30, 0, 3, 2),   # 尿素氮
-    (1, 31, 0, 3, 1),   # 肌酐
-    (1, 33, 2, 4, 1),   # 总蛋白
-    (1, 33, 8, 10, 1),  # 白蛋白
-    (1, 34, 2, 4, 1),   # 球蛋白
-    (1, 34, 8, 10, 2),  # 白/球比值
-    (1, 35, 2, 4, 1),   # 总胆红素
-    (1, 36, 2, 4, 1),   # 间接胆红素
-    (1, 37, 2, 4, 1),   # 谷草转氨酶
-    (1, 37, 8, 10, 1),  # 谷氨酰转肽酶
-    (1, 38, 2, 4, 1),   # 总胆固醇
-    (2, 1, 1, 2, 1),    # 白细胞
-    (2, 1, 5, 7, 1),    # 中性粒细胞百分比
-    (2, 2, 1, 3, 1),    # 淋巴细胞百分比
-    (2, 2, 5, 7, 1),    # 单核细胞百分比
-    (2, 3, 1, 3, 1),    # 嗜酸粒细胞比值
-    (2, 4, 1, 3, 1),    # 中性粒细胞绝对值
-)
+# 化验值之间要能互相印证，不能各random各的。
+# 每个位置只标「怎么取」，具体取值由 _lab_values() 统一算出来。
+# (表, 行, 列) → 取值键
+LAB_FIELDS = {
+    (1, 2, 1): "pulse",
+    (1, 28, 0): "glu",
+    (1, 30, 0): "bun",
+    (1, 31, 0): "cr",
+    (1, 33, 2): "tp",
+    (1, 33, 8): "alb",
+    (1, 34, 2): "glb",
+    (1, 34, 8): "ag",
+    (1, 35, 2): "tbil",
+    (1, 36, 2): "ibil",
+    (1, 37, 2): "ast",
+    (1, 37, 8): "ggt",
+    (1, 38, 2): "tc",
+    (2, 1, 1): "wbc",
+    (2, 1, 5): "neut_p",
+    (2, 2, 1): "lymph_p",
+    (2, 2, 5): "mono_p",
+    (2, 3, 1): "eos_p",
+    (2, 4, 1): "neut_a",
+}
+
+# 未标红、但必须跟主值保持一致的项目（否则红细胞和血红蛋白对不上）
+# 表格里未标红、但要跟主值一致的项目：(表, 行, 列) → (取值键, 该格里的第几个 w:t)
+# 有些格子把项目名和数值放在一起，只能改数值那一个片段。
+# 值占多个 w:t 的，要指定范围，把多出来的清空。
+UNMARKED_LAB_FIELDS = {
+    (1, 35, 8): ("dbil", 0, 1),    # 直接胆红素：总胆红素 = 直接 + 间接
+    (2, 3, 5): ("baso_p", 0, 3),   # 嗜碱粒细胞百分比：值拆成「0.」「 」「7」三段
+    (2, 4, 5): ("lymph_a", 0, 1),  # 淋巴细胞绝对值
+    (2, 5, 1): ("mono_a", 0, 1),   # 单核细胞绝对值
+    (2, 5, 5): ("eos_a", 0, 1),    # 嗜酸粒细胞绝对值
+    (2, 6, 5): ("hct", 0, 1),      # 红细胞压积
+    (2, 8, 1): ("mcv", 6, 8),      # 平均红细胞体积：值拆成「96. 」「5」两段
+    (2, 8, 5): ("mch", 0, 1),      # 平均血红蛋白量
+}
+
+# 段落形式的化验值：段落号 → (取值键, 起, 止)
+PARAGRAPH_LAB_VALUES = {
+    90: ("rbc", 0, 1),    # 红细胞
+    108: ("hgb", 0, 1),   # 血红蛋白
+}
+
+# 每个化验值保留几位小数
+LAB_DECIMALS = {
+    "glu": 2, "bun": 2, "cr": 1, "tp": 1, "alb": 1, "glb": 1, "ag": 2,
+    "tbil": 1, "dbil": 1, "ibil": 1, "ast": 1, "ggt": 1, "tc": 1,
+    "wbc": 1, "neut_p": 1, "lymph_p": 1, "mono_p": 1, "eos_p": 1, "baso_p": 1,
+    "neut_a": 1, "lymph_a": 1, "mono_a": 2, "eos_a": 2,
+}
+
+# 参考范围（取自模板表头），用于保证生成值落在正常区间
+LAB_RANGES = {
+    "glu": (3.89, 6.11), "bun": (2.6, 8.8), "cr": (41, 81),
+    "tp": (65.0, 85.0), "alb": (40.0, 55.0), "glb": (20.0, 40.0), "ag": (1.2, 2.4),
+    "tbil": (2.2, 25.0), "dbil": (0, 6.0), "ibil": (1.2, 18.0),
+    "ast": (13, 35), "ggt": (7, 45), "tc": (2.3, 5.7),
+    "wbc": (3.5, 9.5), "neut_p": (40.0, 75.0), "lymph_p": (20.0, 50.0),
+    "mono_p": (3.0, 10.0), "eos_p": (0.4, 8.0), "baso_p": (0.0, 1.0),
+    "neut_a": (1.8, 6.3), "lymph_a": (1.1, 3.2), "mono_a": (0.1, 0.6), "eos_a": (0.02, 0.52),
+}
 
 # —— 段落里的化验项：段落号 → (参考范围所在段落, 小数位) ——
 PARAGRAPH_LABS = {
@@ -133,6 +176,94 @@ def _blacken(paragraph, group):
             properties.remove(color)
 
 
+def _pick(low: float, high: float, decimals: int, rng) -> float:
+    """在区间中段取一个值，避开上下限。"""
+    span = high - low
+    lo, hi = low + span * 0.22, high - span * 0.22
+    if hi < lo:
+        lo, hi = low, high
+    return round(rng.uniform(lo, hi), decimals)
+
+
+def _lab_values(weight_kg: float, height_cm: float, rng) -> dict:
+    """生成一套互相能对上的化验值。
+
+    先定几个主值，其余由主值推算，保证：
+        总蛋白 = 白蛋白 + 球蛋白，白/球 = 白蛋白 / 球蛋白
+        总胆红素 = 直接胆红素 + 间接胆红素
+        五项白细胞百分比合计 = 100
+        各绝对值 = 白细胞 × 对应百分比
+        红细胞、血红蛋白、红细胞压积、MCV、MCH 互相吻合
+    """
+    import random as _random
+
+    # —— 肝功能 ——
+    alb = _pick(42.0, 52.0, 1, rng)
+    glb = _pick(24.0, 34.0, 1, rng)
+    tp = round(alb + glb, 1)
+    ag = round(alb / glb, 2)
+
+    # —— 胆红素：总 = 直接 + 间接 ——
+    dbil = _pick(1.5, 4.5, 1, rng)
+    ibil = _pick(4.0, 12.0, 1, rng)
+    tbil = round(dbil + ibil, 1)
+
+    # —— 血常规：五项百分比合计 100 ——
+    neut_p = _pick(48.0, 65.0, 1, rng)
+    lymph_p = _pick(25.0, 38.0, 1, rng)
+    mono_p = _pick(4.0, 8.0, 1, rng)
+    eos_p = _pick(1.0, 4.0, 1, rng)
+    baso_p = round(100.0 - neut_p - lymph_p - mono_p - eos_p, 1)
+    if baso_p < 0.1:          # 嗜碱太低就把差值补给淋巴
+        baso_p = 0.3
+        lymph_p = round(100.0 - neut_p - mono_p - eos_p - baso_p, 1)
+
+    wbc = _pick(5.0, 8.5, 1, rng)
+    neut_a = round(wbc * neut_p / 100, 1)
+    lymph_a = round(wbc * lymph_p / 100, 1)
+    mono_a = round(wbc * mono_p / 100, 2)
+    eos_a = round(wbc * eos_p / 100, 2)
+
+    # —— 红细胞系统：让压积、MCV、MCH 自洽 ——
+    rbc = _pick(4.3, 5.2, 2, rng)
+    mcv = _pick(85.0, 96.0, 1, rng)
+    hct = round(rbc * mcv / 10, 2)
+    mch = _pick(28.0, 33.0, 1, rng)
+    hgb = round(rbc * mch, 0)
+
+    return {
+        "pulse": str(rng.randint(68, 88)),
+        "glu": f"{_pick(4.2, 5.8, 2, rng):.2f}",
+        "bun": f"{_pick(4.0, 7.2, 2, rng):.2f}",
+        "cr": f"{_pick(52.0, 76.0, 1, rng):.1f}",
+        "tp": f"{tp:.1f}",
+        "alb": f"{alb:.1f}",
+        "glb": f"{glb:.1f}",
+        "ag": f"{ag:.2f}",
+        "tbil": f"{tbil:.1f}",
+        "dbil": f"{dbil:.1f}",
+        "ibil": f"{ibil:.1f}",
+        "ast": f"{_pick(16.0, 30.0, 1, rng):.1f}",
+        "ggt": f"{_pick(14.0, 38.0, 1, rng):.1f}",
+        "tc": f"{_pick(3.2, 5.0, 1, rng):.1f}",
+        "wbc": f"{wbc:.1f}",
+        "neut_p": f"{neut_p:.1f}",
+        "lymph_p": f"{lymph_p:.1f}",
+        "mono_p": f"{mono_p:.1f}",
+        "eos_p": f"{eos_p:.1f}",
+        "baso_p": f"{baso_p:.1f}",
+        "neut_a": f"{neut_a:.1f}",
+        "lymph_a": f"{lymph_a:.1f}",
+        "mono_a": f"{mono_a:.2f}",
+        "eos_a": f"{eos_a:.2f}",
+        "rbc": f"{rbc:.2f}",
+        "hgb": f"{int(hgb)}",
+        "hct": f"{hct:.2f}",
+        "mcv": f"{mcv:.1f}",
+        "mch": f"{mch:.1f}",
+    }
+
+
 def _normal_value(lower: Decimal, upper: Decimal, decimals: int, rng: random.Random) -> str:
     """在参考范围中间段取一个正常值，避免贴边。"""
     span = upper - lower
@@ -145,6 +276,21 @@ def _normal_value(lower: Decimal, upper: Decimal, decimals: int, rng: random.Ran
     return str(point.quantize(quant, rounding=ROUND_HALF_UP))
 
 
+def _unred_paragraph_marks(data: bytes) -> bytes:
+    """清掉段落标记上残留的红色，避免空段显示红点。"""
+    root = etree.fromstring(data)
+    for paragraph in root.iter(f"{W}p"):
+        properties = paragraph.find(f"{W}pPr")
+        if properties is None:
+            continue
+        run_props = properties.find(f"{W}rPr")
+        if run_props is None:
+            continue
+        for color in run_props.findall(f"{W}color"):
+            run_props.remove(color)
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
 def _replace_body_dates(source: bytes, old_day: str, new_day: str) -> bytes:
     """替换正文 XML 里的旧日期（含文本框里的重复内容）。"""
     output = BytesIO()
@@ -154,6 +300,7 @@ def _replace_body_dates(source: bytes, old_day: str, new_day: str) -> bytes:
             data = before.read(info)
             if info.filename == "word/document.xml":
                 data = _swap_all_dates(data, old_day, new_day)
+                data = _unred_paragraph_marks(data)
             after.writestr(copy(info), data)
     return output.getvalue()
 
@@ -182,6 +329,20 @@ def _replace_footers(source, values: dict) -> bytes:
     return output.getvalue()
 
 
+def _unred_node(node) -> None:
+    """去掉一个 w:t 所属 run 的红色，让日期打印成黑字。"""
+    run = node.getparent()
+    while run is not None and etree.QName(run).localname != "r":
+        run = run.getparent()
+    if run is None:
+        return
+    properties = run.find(f"{W}rPr")
+    if properties is None:
+        return
+    for color in properties.findall(f"{W}color"):
+        properties.remove(color)
+
+
 def _swap_all_dates(data: bytes, old_day: str, new_day: str) -> bytes:
     """把正文里的旧日期换成新日期。
 
@@ -205,11 +366,15 @@ def _swap_all_dates(data: bytes, old_day: str, new_day: str) -> bytes:
                 nodes[index].text = f"{new_y}-"
                 nodes[index + 1].text = new_m
                 nodes[index + 3].text = new_d
+                for k in (0, 1, 2, 3):
+                    _unred_node(nodes[index + k])
             # 模式二：2026- / 10- /  / 26
             elif a.strip() == f"{old_y}-" and b.strip() == f"{old_m}-" and not c.strip() and d.strip() == old_d:
                 nodes[index].text = f"{new_y}-"
                 nodes[index + 1].text = f"{new_m}-"
                 nodes[index + 3].text = new_d
+                for k in (0, 1, 2, 3):
+                    _unred_node(nodes[index + k])
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
 
@@ -328,23 +493,36 @@ def render_chengdu_third(path: Path, data: dict, *, seed: int | None = None) -> 
             changed = True
             break
 
-    # 化验项：按参考范围随机取正常值
-    for ti, ri, ci, ref_ci, decimals in LAB_SLOTS:
-        row = doc.tables[ti].rows[ri]
-        reference = row.cells[ref_ci].text
-        bounds = RANGE.search(reference)
-        if not bounds:
-            raise ValueError(f"表{ti}[{ri}] 找不到参考范围：{reference!r}")
-        lower, upper = Decimal(bounds.group(1)), Decimal(bounds.group(2))
-        cell = row.cells[ci]
+    # 化验项：先按医学关系算出一整套自洽的值，再填进去
+    labs = _lab_values(float(values["weight"]), float(values["height"].rstrip("cm")), rng)
+    for (ti, ri, ci), key in LAB_FIELDS.items():
+        cell = doc.tables[ti].rows[ri].cells[ci]
         for paragraph in cell.paragraphs:
             groups = _red_groups(paragraph)
             if not groups:
                 continue
-            _write_group(paragraph, groups[0], _normal_value(lower, upper, decimals, rng))
+            _write_group(paragraph, groups[0], labs[key])
             _blacken(paragraph, groups[0])
             changed = True
             break
+
+    # 未标红、但必须跟主值保持一致的项目：只改数值片段，项目名不动
+    def fill_nodes(nodes, key, start, end):
+        if len(nodes) < end:
+            return False
+        nodes[start].text = labs[key]
+        for node in nodes[start + 1:end]:
+            node.text = ""
+        return True
+
+    for (ti, ri, ci), (key, start, end) in UNMARKED_LAB_FIELDS.items():
+        cell = doc.tables[ti].rows[ri].cells[ci]
+        if fill_nodes(list(cell._tc.iter(qn("w:t"))), key, start, end):
+            changed = True
+
+    for index, (key, start, end) in PARAGRAPH_LAB_VALUES.items():
+        if fill_nodes(list(doc.paragraphs[index]._p.iter(qn("w:t"))), key, start, end):
+            changed = True
 
     # 段落里的化验项：碱性磷酸酶
     for index, (ref_index, decimals) in PARAGRAPH_LABS.items():
