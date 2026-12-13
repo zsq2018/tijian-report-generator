@@ -32,21 +32,17 @@ def render_chengdu_third_review() -> None:
         left, right = st.columns(2)
         name = left.text_input("姓名", key="c3:name")
         idcard = right.text_input("身份证号", key="c3:idcard", max_chars=18)
-        col1, col2 = st.columns(2)
-        gender = col1.selectbox("性别（留空按身份证判定）", ["", "男", "女"], key="c3:gender")
-        exam_day = col2.date_input("体检日期", value=date.today(), key="c3:day")
+        exam_day = st.date_input("体检日期", value=date.today(), key="c3:day")
 
         st.markdown("#### 体检数据")
         col1, col2, col3 = st.columns(3)
         height = col1.text_input("身高（cm）", key="c3:height")
         weight = col2.text_input("体重（kg）", key="c3:weight")
         bmi = col3.text_input("体重指数（留空自动算）", key="c3:bmi")
-        col1, col2, col3 = st.columns(3)
+        col1, col2 = st.columns(2)
         sbp = col1.text_input("收缩压", key="c3:sbp")
         dbp = col2.text_input("舒张压", key="c3:dbp")
-        col1, col2 = st.columns(2)
-        vision_left = col1.text_input("左眼视力", key="c3:vleft")
-        vision_right = col2.text_input("右眼视力", key="c3:vright")
+        st.caption("性别、视力、各项化验值由系统按正常范围自动生成。")
 
         st.markdown("#### 编号（留空自动生成）")
         col1, col2 = st.columns(2)
@@ -67,14 +63,11 @@ def render_chengdu_third_review() -> None:
     data = {
         "name": name.strip(),
         "idcard": idcard.strip().upper(),
-        "gender": gender,
         "height": height.strip(),
         "weight": weight.strip(),
         "bmi": bmi.strip(),
         "sbp": sbp.strip(),
         "dbp": dbp.strip(),
-        "vision_left": vision_left.strip(),
-        "vision_right": vision_right.strip(),
         "archive_no": archive_no.strip(),
         "exam_no": exam_no.strip(),
         "exam_day": exam_day,

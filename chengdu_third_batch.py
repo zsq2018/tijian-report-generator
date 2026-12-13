@@ -16,14 +16,11 @@ from report_templates import REPORT_TEMPLATES, CHENGDU_THIRD
 HEADERS = {
     "姓名": "name",
     "身份证号": "idcard",
-    "性别": "gender",
     "身高": "height",
     "体重": "weight",
     "收缩压": "sbp",
     "舒张压": "dbp",
     "体重指数": "bmi",
-    "左眼视力": "vision_left",
-    "右眼视力": "vision_right",
     "体检日期": "exam_day",
     "健康档案号": "archive_no",
     "体检编号": "exam_no",
@@ -32,14 +29,14 @@ HEADERS = {
 # 除了姓名和身份证号，其余都可以留空由系统补
 REQUIRED = ("姓名", "身份证号")
 
+# 只保留需要人工提供的项；性别、视力、化验值全部由系统生成。
 SIMPLE_COLUMNS = (
-    "姓名", "身份证号", "性别", "身高", "体重",
-    "收缩压", "舒张压", "体重指数", "左眼视力", "右眼视力",
-    "体检日期", "健康档案号", "体检编号",
+    "姓名", "身份证号", "身高", "体重", "收缩压", "舒张压",
+    "体重指数", "体检日期", "健康档案号", "体检编号",
 )
 
-TEXT_COLUMNS = ("身份证号", "性别", "体检日期", "健康档案号", "体检编号")
-ONE_DECIMAL = ("左眼视力", "右眼视力")
+TEXT_COLUMNS = ("身份证号", "体检日期", "健康档案号", "体检编号")
+ONE_DECIMAL = ()
 
 
 class Person:
@@ -95,8 +92,8 @@ def template_bytes() -> bytes:
     sheet.title = "体检人员"
     sheet.append(list(SIMPLE_COLUMNS))
     sheet.append([
-        "张三", "510101198309050013", "男", "173", "65",
-        "117", "76", "21.72", "5.0", "5.1", "2026-12-10", "D274146915", "202612100011",
+        "张三", "510101198309050013", "173", "65",
+        "117", "76", "21.72", "2026-12-10", "D274146915", "202612100011",
     ])
     for column in TEXT_COLUMNS:
         index = list(SIMPLE_COLUMNS).index(column) + 1
@@ -117,16 +114,14 @@ def template_bytes() -> bytes:
     for line in (
         ("姓名", "必填"),
         ("身份证号", "必填，18 位"),
-        ("性别", "可留空，按身份证号自动判定"),
         ("身高", "单位 cm；留空按体重推算"),
         ("体重", "单位 kg；留空按身高推算正常体重"),
         ("收缩压 / 舒张压", "留空自动补正常值"),
         ("体重指数", "填了就用你填的；留空按身高体重算"),
-        ("左眼视力 / 右眼视力", "留空自动补 5.0 以上"),
         ("体检日期", "必填，写 2026-12-10 或 2026/12/10"),
         ("健康档案号", "留空自动生成，如 D274146915"),
         ("体检编号", "留空按日期自动生成，如 202612100011"),
-        ("化验值", "不用填，系统按参考范围自动生成正常值"),
+        ("性别 / 视力 / 化验值", "不用填，系统自动生成正常值"),
     ):
         notes.append(line)
     for letter, width in (("A", 22), ("B", 24)):
@@ -193,13 +188,8 @@ def build_person(person: Person) -> dict:
     idcard = data["idcard"].upper()
     auto_gender, auto_age = _id_details(idcard, exam_day)
 
-    gender = data.get("gender", "").strip()
-    if gender and gender not in ("男", "女"):
-        person.problems.append("性别只能填「男」或「女」")
-        gender = auto_gender
-    gender = gender or auto_gender
-
-    # 年龄一律按身份证和体检日期算，不采用表格里的手填值。
+    # 性别和年龄都按身份证算，表格里不再让人填。
+    gender = auto_gender
     age = auto_age
 
     height = data.get("height", "").strip()
